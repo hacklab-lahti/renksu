@@ -178,15 +178,15 @@ class Renksu:
 
         audit_log.info("Opening door for %s", member.display_name)
 
-        last_presence = self.presence_members.get(member.id, 0)
-        if now - last_presence >= presence_timeout:
-            self.presence_members[member.id] = now
-            self.telegram.message("\U0001F6AA {} avasi oven.".format(member.get_public_name()))
-
         if not self.door.unlock():
             return
 
         self.last_unlocked_by = member
+
+        last_presence = self.presence_members.get(member.id, 0)
+        if now - last_presence >= presence_timeout:
+            self.presence_members[member.id] = now
+            self.telegram.message("\U0001F6AA {} avasi oven.".format(member.get_public_name()))
 
         self.speaker.play("bleep")
 

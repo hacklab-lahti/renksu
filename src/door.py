@@ -11,6 +11,7 @@ log = logging.getLogger("door")
 class BaseDoor:
     def __init__(self):
         self.is_unlocked = False
+        self.unlocked_until = 0
         self.on_unlocked_change = None
 
         self.is_open = False
@@ -27,7 +28,7 @@ class BaseDoor:
             utils.raise_event(self.on_open_change, is_open)
 
             if self.is_unlocked and self.is_open:
-                utils.Timer(self.lock, 0.5)
+                utils.Timer(self.lock, self.settings.getfloat("relock_delay_seconds", fallback=0.5))
 
     def unlock(self):
         seconds = self.settings.getint("unlock_time_seconds", fallback=10)
@@ -74,7 +75,6 @@ class Door(BaseDoor):
         self.baud_rate = 9600
         self.port = None
         self.bytes_left = 0
-        self.unlocked_until = 0
 
     def start(self):
         self.gpio.setmode(self.gpio.BOARD)
@@ -130,14 +130,7 @@ class Door(BaseDoor):
         except Exception as e:
             log.error("Error in _writer", exc_info=e)
 
-            self.open_until = 0
-
-            try:
-                self.port.close()
-            except:
-                pass
-
-            self.port = None
+            self._close_port()
 
 class MockDoor(BaseDoor):
     def __init__(self, mock, settings):
@@ -176,5 +169,6 @@ class MockDoor(BaseDoor):
 
     def lock(self):
         self.mock.log("Locking door immediately")
+        self.unlock_id += 1
+        self.unlocked_until = 0
         self._set_is_unlocked(False)
-        self.is_unlocked = False
