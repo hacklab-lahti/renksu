@@ -17,7 +17,7 @@ Give the user permissions to the required devices and install required packages 
 of packages assumes a recent version of Raspbian, adjust accordingly.
 
     # usermod -G audio,dialout,gpio -a user
-    # apt install sudo apt install python3-venv python3-dev espeak libasound2-dev libjpeg8-dev libopenjp2-7 libtiff5
+    # apt install python3-venv python3-dev espeak libasound2-dev libjpeg8-dev libopenjp2-7 libtiff5
 
 Create virtual environment and install pip packages
 
@@ -26,7 +26,7 @@ Create virtual environment and install pip packages
 
 Create settings.ini based on the example file, edit to taste and test:
 
-    $ cp settings.ini.example settings.ini
+    $ cp settings.example.ini settings.ini
     $ your_favorite_editor settings.ini
     $ ./run.sh
 
