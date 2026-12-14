@@ -72,6 +72,9 @@ def mml(mml):
 
     return r
 
+# Length of the beep played by BaseReader.beep_tag_read()
+TAG_READ_BEEP_SECONDS = 0.05
+
 class Draw:
     def __init__(self, reader):
         self.reader = reader
@@ -108,6 +111,11 @@ class BaseReader:
     def draw(self):
         return Draw(self)
 
+    def beep_tag_read(self):
+        """Short beep acknowledging a tag read, for when the response is not shown instantly."""
+
+        self.beep([(1392, 5, 32)])
+
     def _sad_sound(self):
         self.beep([(523, 20, 32), (0, 10, 0), (494, 60, 32)])
 
@@ -122,6 +130,26 @@ class BaseReader:
             draw.text((25, 0), msg.replace(" ", "\n"), fill=1, font=self.font)
 
         await asyncio.sleep(5)
+
+    @sequence
+    async def show_tag_registration(self, result):
+        # (icon, text next to the icon (max 8 chars), second line (max 10 chars), sound, seconds)
+        icon, line1, line2, sound, seconds = {
+            "first_read": ("tag", "Hold tag", "again", mml("C10 R10 E10"), 10),
+            "registered": ("tag", "Tag", "added", mml("C10 R5 E10 R5 G10 R5 > C40"), 5),
+            "mismatch": ("error", "Unusable", "random ID", mml("A#20 R10 A60"), 5),
+            "taken": ("error", "Already", "in use", mml("A#20 R10 A60"), 5),
+        }[result]
+
+        self.beep(sound)
+
+        with self.draw() as draw:
+            draw.paste(self.icons20[icon], (0, 4))
+
+            draw.text((24, 2), line1, fill=1, font=self.font)
+            draw.text((0, 26), line2, fill=1, font=self.font)
+
+        await asyncio.sleep(seconds)
 
     @sequence
     async def show_membership_not_active(self, member):

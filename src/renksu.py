@@ -105,9 +105,30 @@ class Renksu:
             audit_log.info("-> Tag not in database")
 
             self.mqtt.publish("reader/unknown_tag", None)
-            self.db.report_unknown_tag(uid)
 
-            if not self.door.is_unlocked:
+            # Waiting for the backend can take a moment, so acknowledge the read right away. Not while
+            # unlocked, as that would cut off the unlocked buzz.
+            beep_done_at = None
+            if self.db.reports_unknown_tags and not self.door.is_unlocked:
+                self.reader.beep_tag_read()
+                beep_done_at = time.time() + reader.TAG_READ_BEEP_SECONDS
+
+            result = await self.db.report_unknown_tag(uid)
+
+            # Showing the result silences the current sound, so let the read beep finish first
+            if beep_done_at is not None:
+                await asyncio.sleep(max(0, beep_done_at - time.time()))
+
+            if result in ("first_read", "registered", "mismatch", "taken"):
+                # A member is adding a tag in the backend. Guide them even if the door is unlocked,
+                # since they may have opened it some other way first.
+                audit_log.info("-> Tag registration: %s", result)
+
+                if result == "registered":
+                    self.db.refresh()
+
+                self.reader.show_tag_registration(result)
+            elif not self.door.is_unlocked:
                 self.reader.show_unknown("Unknown tag", sound=True)
 
             return

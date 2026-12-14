@@ -154,18 +154,26 @@ class Database:
         except Exception as e:
             log.error("Failed to save database", exc_info=e)
 
-    def report_unknown_tag(self, tag_id):
-        """Sends an unknown tag ID to the backend in the background, if enabled.
+    @property
+    def reports_unknown_tags(self):
+        return bool(self.unknown_tag_address)
+
+    def refresh(self):
+        """Fetches the database now instead of waiting for the next regular update."""
+
+        utils.run_background(self._update())
+
+    async def report_unknown_tag(self, tag_id, timeout=3):
+        """Sends an unknown tag ID to the backend, if enabled, and returns the backend's result
+        ("ignored", "first_read", "registered", "mismatch" or "taken"), or None if reporting is
+        disabled or failed.
 
         Every read is sent, including repeated reads of the same tag: the backend compares them to
         detect tags that report a random ID on each read."""
 
-        if not self.unknown_tag_address or not tag_id:
-            return
+        if not self.reports_unknown_tags or not tag_id:
+            return None
 
-        utils.run_background(self._report_unknown_tag(tag_id))
-
-    async def _report_unknown_tag(self, tag_id, timeout=10):
         data = {
             "tag_id": tag_id,
             "read_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -175,10 +183,19 @@ class Database:
             async with self.http_session.post(
                     self.unknown_tag_address, json=data, headers=self._headers(),
                     timeout=timeout) as resp:
-                if resp.status >= 400:
-                    log.error("Backend rejected unknown tag report: HTTP %d", resp.status)
+                body = await resp.text()
+
+                if resp.status != 200:
+                    log.error("Backend rejected unknown tag report: HTTP %d %s",
+                        resp.status, body[:200])
+                    return None
+
+                result = json.loads(body)["result"]
+                log.debug("Unknown tag report result: %s", result)
+                return result
         except Exception as e:
             log.error("Failed to report unknown tag", exc_info=e)
+            return None
 
     async def get_member_by_number(self, number):
         if not number:
