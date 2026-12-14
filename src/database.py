@@ -20,15 +20,21 @@ ONE_DAY = 60 * 60 * 24
 
 class MemberInfo:
     def __init__(self, id, name, phone_number, active_until, public_name, tag_ids):
-        if type(tag_ids) == str:
-            tag_ids = tag_ids.replace(" ", "").lower().split(";")
+        if tag_ids is None:
+            tag_ids = []
+
+        if not isinstance(tag_ids, list) or not all(isinstance(t, str) for t in tag_ids):
+            raise ValueError("tag_ids must be an array of strings, got {!r}".format(tag_ids))
+
+        tag_ids = [t.replace(" ", "").lower() for t in tag_ids]
+        tag_ids = [t for t in tag_ids if t]
 
         self.id = id
         self.name = name
         self.phone_number = phone_number
         self.active_until = active_until
         self.public_name = public_name
-        self.tag_ids = tag_ids or []
+        self.tag_ids = tag_ids
 
     def get_days_until_expiration(self):
         return int(((self.active_until - time.time()) // ONE_DAY) + 1)
@@ -51,6 +57,8 @@ class Database:
     def __init__(self, settings):
         self.address = settings.get("address")
         self.update_interval_seconds = settings.getint("update_interval_seconds")
+        # Sent verbatim as the Authorization header, e.g. "Bearer <token>"
+        self.authorization = settings.get("authorization", fallback=None) or None
 
         self.file_name = "members.json"
         self.members = []
@@ -64,11 +72,27 @@ class Database:
 
     async def _update(self, timeout=10):
         if "://" in self.address:
-            async with self.http_session.get(self.address, timeout=timeout) as resp:
+            headers = {}
+            if self.authorization:
+                headers["Authorization"] = self.authorization
+
+            async with self.http_session.get(self.address, headers=headers, timeout=timeout) as resp:
                 self._update_database(json.loads(await resp.text()))
         else:
             with open(self.address, "r", encoding="utf-8") as f:
-                self._update_database(csv.DictReader(f, dialect="Renksu"))
+                self._update_database(self._read_csv(f))
+
+    @staticmethod
+    def _read_csv(f):
+        # CSV (only used for testing) can't hold arrays, so tag_ids is a semicolon separated string
+        # there. Split it into the array form used in JSON.
+        rows = []
+
+        for row in csv.DictReader(f, dialect="Renksu"):
+            row["tag_ids"] = (row.get("tag_ids") or "").split(";")
+            rows.append(row)
+
+        return rows
 
     def _update_database(self, data):
         if not data:
