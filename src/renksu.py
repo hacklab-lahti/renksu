@@ -60,6 +60,7 @@ class Renksu:
 
         self.last_unlocked_by = None
         self.last_opened_at = None
+        self.last_locked_at = None
 
         self.say_after_open_text = None
         self.say_after_open_time = 0
@@ -201,9 +202,18 @@ class Renksu:
         if is_open:
             self.last_opened_at = now
 
+            grace_seconds = self.settings.getint("door", "manual_open_grace_seconds", fallback=15)
+            unlocked_by_name = (
+                self.last_unlocked_by.display_name if self.last_unlocked_by else "unknown")
+
             if self.door.is_unlocked:
-                audit_log.info("Door opened while unlocked by %s.",
-                    self.last_unlocked_by.display_name)
+                audit_log.info("Door opened while unlocked by %s.", unlocked_by_name)
+            elif self.last_locked_at is not None and now - self.last_locked_at < grace_seconds:
+                # The lock can stay physically open for a moment after it is relocked in software
+                # (serial buffer still draining), and a door pushed ajar may not trip the sensor
+                # until it is opened wider, so attribute this opening to the last unlock.
+                audit_log.info("Door opened %.1fs after relocking, attributing to unlock by %s.",
+                    now - self.last_locked_at, unlocked_by_name)
             else:
                 audit_log.info("Door opened manually.")
 
@@ -224,6 +234,8 @@ class Renksu:
         if is_unlocked:
             audit_log.info("Door unlocked.")
         else:
+            self.last_locked_at = time.time()
+
             audit_log.info("Door locked.")
 
             self.reader.show_locked()
