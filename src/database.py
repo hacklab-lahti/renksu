@@ -59,6 +59,8 @@ class Database:
         self.update_interval_seconds = settings.getint("update_interval_seconds")
         # Sent verbatim as the Authorization header, e.g. "Bearer <token>"
         self.authorization = settings.get("authorization", fallback=None) or None
+        # If set, IDs of unknown tags are POSTed here so they can be registered in the backend
+        self.unknown_tag_address = settings.get("unknown_tag_address", fallback=None) or None
 
         self.file_name = "members.json"
         self.members = []
@@ -70,13 +72,16 @@ class Database:
 
         utils.Timer(self._update, self.update_interval_seconds, True)
 
+    def _headers(self):
+        headers = {}
+        if self.authorization:
+            headers["Authorization"] = self.authorization
+
+        return headers
+
     async def _update(self, timeout=10):
         if "://" in self.address:
-            headers = {}
-            if self.authorization:
-                headers["Authorization"] = self.authorization
-
-            async with self.http_session.get(self.address, headers=headers, timeout=timeout) as resp:
+            async with self.http_session.get(self.address, headers=self._headers(), timeout=timeout) as resp:
                 self._update_database(json.loads(await resp.text()))
         else:
             with open(self.address, "r", encoding="utf-8") as f:
@@ -148,6 +153,32 @@ class Database:
             os.rename(temp_file_name, self.file_name)
         except Exception as e:
             log.error("Failed to save database", exc_info=e)
+
+    def report_unknown_tag(self, tag_id):
+        """Sends an unknown tag ID to the backend in the background, if enabled.
+
+        Every read is sent, including repeated reads of the same tag: the backend compares them to
+        detect tags that report a random ID on each read."""
+
+        if not self.unknown_tag_address or not tag_id:
+            return
+
+        utils.run_background(self._report_unknown_tag(tag_id))
+
+    async def _report_unknown_tag(self, tag_id, timeout=10):
+        data = {
+            "tag_id": tag_id,
+            "read_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+
+        try:
+            async with self.http_session.post(
+                    self.unknown_tag_address, json=data, headers=self._headers(),
+                    timeout=timeout) as resp:
+                if resp.status >= 400:
+                    log.error("Backend rejected unknown tag report: HTTP %d", resp.status)
+        except Exception as e:
+            log.error("Failed to report unknown tag", exc_info=e)
 
     async def get_member_by_number(self, number):
         if not number:

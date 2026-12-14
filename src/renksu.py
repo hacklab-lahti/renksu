@@ -105,6 +105,7 @@ class Renksu:
             audit_log.info("-> Tag not in database")
 
             self.mqtt.publish("reader/unknown_tag", None)
+            self.db.report_unknown_tag(uid)
 
             if not self.door.is_unlocked:
                 self.reader.show_unknown("Unknown tag", sound=True)
