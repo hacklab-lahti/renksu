@@ -13,7 +13,6 @@ import utils
 log = logging.getLogger("modem")
 
 COMMAND_TIMEOUT = 10
-LIST_SMS_TIMEOUT = 15
 SEND_SMS_TIMEOUT = 60
 ESCAPE_DELAY = 0.5
 
@@ -115,6 +114,10 @@ class Modem:
     async def _send_sms_parts(self, parts):
         for length, pdu in parts:
             if not self.sms_ready:
+                paused_for = self.sms_paused_until - time.monotonic()
+                if paused_for > 0:
+                    raise ModemError("SMS paused after a modem timeout, retrying in {:.0f} s".format(paused_for))
+
                 raise ModemError("Modem not ready for SMS")
 
             await self._sms_command("AT+CMGS={}".format(length), body=pdu, timeout=SEND_SMS_TIMEOUT)
@@ -249,9 +252,7 @@ class Modem:
 
                     self.sms_ready = True
 
-                lines = await self._sms_command("AT+CMGL=4", timeout=LIST_SMS_TIMEOUT)
-
-                for message in sms.parse_stored_messages(lines):
+                for message in sms.parse_stored_messages(await self._read_stored_sms()):
                     for index in message.indexes:
                         await self._sms_command("AT+CMGD={}".format(index))
 
@@ -263,6 +264,30 @@ class Modem:
             log.error("Failed to check for SMS messages: %s", e)
 
             self._schedule_sms_retry()
+
+    async def _read_stored_sms(self):
+        # Listing with AT+CMGL hangs in PDU mode when there are many messages, so read them one at a time
+        used, total = sms.parse_storage_status(await self._sms_command("AT+CPMS?"))
+        stored = []
+
+        for index in range(total):
+            if len(stored) == used:
+                break
+
+            try:
+                lines = await self._sms_command("AT+CMGR={}".format(index))
+            except ModemError as e:
+                # Empty slots may be reported as an error
+                if str(e).startswith("+CMS ERROR"):
+                    continue
+
+                raise
+
+            message = sms.parse_read_response(lines)
+            if message:
+                stored.append((index, *message))
+
+        return stored
 
     def _close_port(self):
         if self.port:

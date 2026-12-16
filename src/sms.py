@@ -36,14 +36,41 @@ def encode(number, text):
 
     return [(p.tpduLength, str(p)) for p in pdus]
 
-def parse_stored_messages(lines):
-    """Parses a PDU mode AT+CMGL response. Multipart messages that are still missing parts are left out,
-    unless they are so old that the rest is unlikely to arrive. Text is None for unusable messages."""
+def parse_storage_status(lines):
+    """Parses an AT+CPMS? response into (used, total) for the storage messages are read from."""
+
+    for line in lines:
+        match = re.match(r'\+CPMS: *"[^"]*",(\d+),(\d+)', line)
+
+        if match:
+            return int(match.group(1)), int(match.group(2))
+
+    raise ValueError("Invalid storage status: {}".format(lines))
+
+def parse_read_response(lines):
+    """Parses a PDU mode AT+CMGR response into (status, PDU as hex), or None for an empty slot."""
+
+    header = None
+
+    for line in lines:
+        header_match = re.match(r"\+CMGR: *(\d+),", line)
+
+        if header_match:
+            header = header_match
+        elif header and re.fullmatch(r"[0-9A-Fa-f]+", line):
+            return int(header.group(1)), line
+
+    return None
+
+def parse_stored_messages(stored):
+    """Parses (index, status, PDU as hex) tuples of stored messages. Multipart messages that are still
+    missing parts are left out, unless they are so old that the rest is unlikely to arrive. Text is None
+    for unusable messages."""
 
     messages = []
     multipart = {}
 
-    for index, status, data in _find_pdus(lines):
+    for index, status, data in stored:
         if status not in STATUS_RECEIVED:
             continue
 
@@ -78,19 +105,6 @@ def parse_stored_messages(lines):
         messages.append(ReceivedMessage(number, _from_utf16_units(text), message.indexes))
 
     return messages
-
-def _find_pdus(lines):
-    header = None
-
-    for line in lines:
-        header_match = re.match(r"\+CMGL: *(\d+),(\d+)", line)
-
-        if header_match:
-            header = header_match
-        elif header and re.fullmatch(r"[0-9A-Fa-f]+", line):
-            yield int(header.group(1)), int(header.group(2)), line
-
-            header = None
 
 # The PDU library handles one 16-bit unit per character, so characters outside the BMP (such as emoji)
 # have to be passed to and from it as surrogate pairs.
