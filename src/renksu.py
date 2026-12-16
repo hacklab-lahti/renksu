@@ -12,6 +12,7 @@ import door
 import modem
 import mqtt
 import reader
+import sms_control
 import speaker
 import telegram
 import utils
@@ -43,6 +44,9 @@ class Renksu:
 
         self.modem.on_ring_start = self.ring_start
         self.modem.on_ring_end = self.ring_end
+        self.modem.on_sms_received = self.sms_received
+
+        self.sms_control = sms_control.SmsControl(self.send_sms)
 
         self.door = (
             door.MockDoor(mock, self.settings["door"])
@@ -79,6 +83,7 @@ class Renksu:
         self.db.start()
         self.door.start()
         self.modem.start()
+        self.sms_control.start()
         self.reader.start()
 
     def doorbell_button_change(self, pushed):
@@ -217,6 +222,16 @@ class Renksu:
 
     def ring_end(self):
         log.info("Incoming call ended.")
+
+    async def send_sms(self, number, text):
+        audit_log.info("Sending SMS to %s: %r", number, text)
+
+        await self.modem.send_sms(number, text)
+
+    def sms_received(self, number, text):
+        audit_log.info("SMS from %s: %r", number, text)
+
+        self.telegram.sms_received(number, text)
 
     def door_open_change(self, is_open):
         now = time.time()

@@ -6,5 +6,6 @@ logs/*
 members.csv
 members.json
 scratch.txt
+sms.sock
 settings.py
 settings.ini

@@ -34,3 +34,13 @@ Edit renksu.service.example to set correct path and user and install (as root):
 
     # cp renksu.service.example /etc/systemd/system/renksu.service
     # systemctl enable renksu
+
+SMS
+---
+
+Messages can be sent through the modem while renksu is running. Run these as the same user:
+
+    $ ./sms.sh send 0401234567 "Hello"
+    $ ./sms.sh read
+
+Read shows recently received messages and then waits for new ones. They are stored in logs/audit.log.

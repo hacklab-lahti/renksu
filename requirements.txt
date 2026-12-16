@@ -9,6 +9,7 @@ paho-mqtt==1.4.0
 Pillow==6.1.0
 pyserial==3.4
 pyserial-asyncio==0.4
+python-gsmmodem-new==0.13.0
 RPi.GPIO==0.6.3
 simpleaudio==1.0.2
 typing-extensions==3.7.2
